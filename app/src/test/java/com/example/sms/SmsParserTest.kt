@@ -68,4 +68,23 @@ class SmsParserTest {
         val refundSms = "Refund of Rs.450 processed to your card XX9999 for order #12345"
         assertNull(SmsParser.parse(refundSms, "HDFCBK"))
     }
+
+    @Test
+    fun testOtpDebitMessagesIgnored() {
+        val otpDebitSms = "OTP 456789 to authorize debit of Rs 450.00 at SWIGGY. Do not share this OTP with anyone."
+        assertNull(SmsParser.parse(otpDebitSms, "VK-HDFCBK"))
+
+        val verificationSms = "Your verification code 112233 is valid for 10 minutes to complete payment of INR 890.50 to AMAZON."
+        assertNull(SmsParser.parse(verificationSms, "VD-ICICIB"))
+    }
+
+    @Test
+    fun testCompletedDebitMessageStillParsed() {
+        val completedDebitSms = "Payment of Rs 450.00 to SWIGGY successful via UPI on 28-05-26. Ref No 123456789012"
+        val parsed = SmsParser.parse(completedDebitSms, "VK-HDFCBK")
+
+        assertNotNull(parsed)
+        assertEquals(450.0, parsed!!.amount, 0.001)
+        assertEquals("SWIGGY", parsed.merchant)
+    }
 }

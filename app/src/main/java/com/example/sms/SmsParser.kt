@@ -8,6 +8,27 @@ import java.util.regex.Pattern
 object SmsParser {
 
     private val EXCLUDE_KEYWORDS = listOf("credited", "received", "refund", "reversed", "salary")
+    private val OTP_KEYWORDS = listOf(
+        "otp",
+        "one time password",
+        "verification code",
+        "authentication code",
+        "authorization code",
+        "auth code"
+    )
+    private val OTP_CONTEXT_KEYWORDS = listOf(
+        "do not share",
+        "don't share",
+        "not share",
+        "valid for",
+        "expires in",
+        "expire in",
+        "enter this",
+        "use this",
+        "to complete",
+        "to authorize",
+        "to authenticate"
+    )
     private val INCLUDE_KEYWORDS = listOf(
         "debited", "spent", "paid", "purchase of", "txn of", "sent",
         "payment", "successful", "transaction", "deducted", "withdrawn", "transferred"
@@ -34,7 +55,12 @@ object SmsParser {
             return null
         }
 
-        // 3. Amount extraction
+        // 3. Skip OTP / authorization prompts for a payment or debit
+        if (isOtpOrAuthorizationMessage(bodyLower)) {
+            return null
+        }
+
+        // 4. Amount extraction
         val amountMatcher = AMOUNT_PATTERN.matcher(smsBody)
         if (!amountMatcher.find()) {
             return null
@@ -42,7 +68,7 @@ object SmsParser {
         val amountStr = amountMatcher.group(1)?.replace(",", "") ?: return null
         val amount = amountStr.toDoubleOrNull() ?: return null
 
-        // 4. Merchant extraction
+        // 5. Merchant extraction
         var merchant: String? = null
         for (pattern in MERCHANT_PATTERNS) {
             val matcher = pattern.matcher(smsBody)
@@ -51,7 +77,7 @@ object SmsParser {
                 var cleaned = candidate
                 // Truncate at common terminators
                 val terminators = listOf(
-                    " on ", " via ", " from ", " using ", " through ", " UPI ", " Ref ", ";", ".", ",", " txn", " card", " with", " at ", " in "
+                    " on ", " via ", " from ", " using ", " through ", " UPI ", " Ref ", ";", ".", ",", " txn", " card", " with", " at ", " in ", " successful"
                 )
                 for (term in terminators) {
                     val index = (" $cleaned ").lowercase(Locale.ROOT).indexOf(term.lowercase(Locale.ROOT))
@@ -88,6 +114,24 @@ object SmsParser {
             rawSms = smsBody,
             occurredAt = timestamp
         )
+    }
+
+    /** True if the raw SMS looks like an OTP / authorization prompt rather than a completed debit. */
+    fun isOtpMessage(smsBody: String): Boolean =
+        isOtpOrAuthorizationMessage(smsBody.lowercase(Locale.ROOT))
+
+    private fun isOtpOrAuthorizationMessage(bodyLower: String): Boolean {
+        if (OTP_KEYWORDS.any { bodyLower.contains(it) }) {
+            return true
+        }
+
+        val hasCodeOrPin = bodyLower.contains(" code") || bodyLower.startsWith("code") ||
+            bodyLower.contains(" pin") || bodyLower.startsWith("pin")
+        if (hasCodeOrPin && OTP_CONTEXT_KEYWORDS.any { bodyLower.contains(it) }) {
+            return true
+        }
+
+        return false
     }
 
     private fun cleanSender(sender: String): String {
